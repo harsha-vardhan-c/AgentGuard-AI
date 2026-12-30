@@ -4,6 +4,12 @@ AgentGuard turns natural-language employee requests into IT support tickets and 
 
 This portfolio project uses **fictional employees and simulated IT tools**. It does not modify a real company's infrastructure.
 
+## Live demo
+
+**[Open AgentGuard AI](https://agentguard-ai-vddc.onrender.com)** — hosted on Render.
+
+Choose **Employee**, **Manager**, or **Auditor** on the login page; no password is required. Request VPN access as an employee, then review it as a manager and inspect the audit trail as an auditor. The hosted demo uses Gemini function calling and simulated IT tools. The free instance may take time to wake up; the shared fictional database may reset on restart. Never enter personal data or secrets.
+
 ![Employee workspace](docs/Workspace.png)
 
 ## What it demonstrates
@@ -106,7 +112,7 @@ To retest individual cases, use repeatable case IDs, for example:
 
 ## Security and limitations
 
-- The service is designed for local loopback use, not public deployment. It models one fictional team and a shared manager role.
+- Local use is the default. The opt-in public demo is a shared fictional sandbox, not a production IT deployment. It uses short-lived demo sessions and process-local request limits, not tenant isolation or a global provider spending cap.
 - Requests are screened and common secret formats are redacted before planning and storage. Heuristic filters can miss secrets and do not replace policy validation.
 - A process-local limit of ten sign-in attempts per client per minute slows repeated login attempts. It resets on API restart and is not a distributed or production identity system.
 - The planning boundary asks for missing or invalid ticket references and unsupported access targets, and checks that proposed ticket, employee and catalog references match the request. These reference checks are heuristic. Policy validation checks the selected tool, typed arguments, catalog and department. The MCP server verifies the stored plan and exact approval again. The model cannot approve its own changes.
