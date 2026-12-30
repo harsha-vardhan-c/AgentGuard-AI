@@ -1,0 +1,18 @@
+services:
+  agentguard:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - .env
+    environment:
+      API_HOST: 0.0.0.0
+      MCP_HOST: 127.0.0.1
+      API_PORT: "8000"
+      MCP_PORT: "8001"
+      AGENTGUARD_DB: /app/data/agentguard.db
+    volumes:
+      - agentguard-data:/app/data
+    init: true
+volumes:
+  agentguard-data:
