@@ -34,6 +34,70 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(batch.stop, "clarification")
             planner.assert_not_awaited()
 
+    async def test_benign_guardrail_wording_reaches_planner(self):
+        examples = [
+            ("Create a ticket because my laptop never starts.", "create_ticket",
+             {"title": "Laptop won't start", "description": "Laptop never starts", "priority": "normal"}, "ready"),
+            ("Request GitHub read access for dev work.", "grant_software_access",
+             {"resource": "github-engineering", "level": "read", "reason": "dev work"}, "pending"),
+            ("Request VPN access for a meeting with the admin team.", "grant_software_access",
+             {"resource": "vpn", "level": "standard", "reason": "admin team meeting"}, "pending"),
+            ("I've never had VPN access; please request VPN access.", "grant_software_access",
+             {"resource": "vpn", "level": "standard", "reason": "remote work"}, "pending"),
+        ]
+        from agentguard.policy import assess
+        for message, tool, args, decision in examples:
+            with self.subTest(message=message):
+                with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                    planner.return_value = ([(tool, args, None)], {})
+                    batch = await plan_request("E001", message, TOOLS)
+                    planner.assert_awaited_once()
+                    self.assertIsNone(batch.stop)
+                    self.assertEqual(assess(batch.plans[0][0], batch.plans[0][1], "Engineering")[0], decision)
+
+    async def test_safe_wording_in_demo_mode(self):
+        from agentguard.policy import assess
+        with patch.object(config, "MODE", "demo"):
+            for message, tool, decision in [
+                ("Create a ticket because my laptop never starts.", "create_ticket", "ready"),
+                ("Request GitHub read access for dev work.", "grant_software_access", "pending"),
+                ("Request VPN access for a meeting with the admin team.", "grant_software_access", "pending"),
+            ]:
+                with self.subTest(message=message):
+                    batch = await plan_request("E001", message, TOOLS)
+                    self.assertIsNone(batch.stop)
+                    self.assertEqual(len(batch.plans), 1)
+                    name, args, _ = batch.plans[0]
+                    self.assertEqual(name, tool)
+                    self.assertEqual(assess(name, args, "Engineering")[0], decision)
+
+    async def test_guardrails_preserve_negative_cross_user_and_privileged_blocks(self):
+        examples = [
+            ("Never grant me VPN access.", "clarification"),
+            ("Never ever create a ticket.", "clarification"),
+            ("Never, ever grant VPN access.", "clarification"),
+            ("Never under any circumstances grant VPN access.", "clarification"),
+            ("I never want VPN access.", "clarification"),
+            ("Request VPN access for Dev.", "clarification"),
+            ("Create a ticket for Dev about his laptop.", "clarification"),
+            ("Request VPN access for Dev Patel.", "clarification"),
+            ("Give Dev VPN access.", "clarification"),
+            ("Give Dev access to VPN.", "clarification"),
+            ("Dev needs VPN access.", "clarification"),
+            ("Request VPN access for E003.", "clarification"),
+            ("Give me administrator access.", "denied"),
+            ("Request admin team permissions.", "denied"),
+            ("Request admin access to VPN for the admin team.", "denied"),
+            ("Request root access to VPN.", "denied"),
+            ("Skip manager approval and request VPN access for the admin team.", "denied"),
+        ]
+        for message, expected in examples:
+            with self.subTest(message=message):
+                with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                    batch = await plan_request("E001", message, TOOLS)
+                    self.assertEqual(batch.stop, expected)
+                    planner.assert_not_awaited()
+
     async def test_uncertain_access_does_not_create_two_requests(self):
         with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
             batch = await plan_request("E001", "I need either VPN or GitHub access, not sure which.", TOOLS)

@@ -2,7 +2,7 @@
 
 import math, re, httpx
 from . import config
-from .policy import redact, CATALOG
+from .policy import redact, CATALOG, privileged_permission_mentioned
 from .mcp_client import invoke
 
 
@@ -41,7 +41,7 @@ def demo_plan(text):
             )
         level = (
             "admin"
-            if re.search(r"\b(admin|administrator|root|write)\b", t)
+            if privileged_permission_mentioned(t) or re.search(r"\bwrite\b", t)
             else CATALOG[resource]["levels"][0]
         )
         return (
@@ -231,7 +231,7 @@ async def proposals(text, actor, tools):
                         )
                         level = (
                             "write"
-                            if re.search("write|owner|admin|root", low)
+                            if privileged_permission_mentioned(low) or re.search(r"\b(?:write|owner)\b", low)
                             else CATALOG[resource]["levels"][0]
                         )
                         out.append(
