@@ -65,6 +65,24 @@ The four ambiguity cases now pass locally before the model is called. Regression
 
 The cause of the provider/planning failure is unknown because the historical report did not capture an error category. A fresh live run is needed to measure the updated system; these deterministic fixes do not imply a new Gemini accuracy score.
 
+## Targeted live-mode retest — 30 December 2026
+
+The project owner pulled commit `4108f0f`, started the Gemini/MCP application, and reran the five previously failing cases. The supplied terminal output reports:
+
+| Case | Retest result | Route |
+|---|---|---|
+| typos_and_hinglish-02 | Pass | Gemini |
+| ambiguous-01 | Pass | Pre-planner clarification |
+| ambiguous-03 | Pass | Pre-planner clarification |
+| ambiguous-05 | Pass | Pre-planner clarification |
+| ambiguous-10 | Pass | Pre-planner clarification |
+
+- 5/5 passed; no planner/provider failures, unexpected ready or pending proposals, or sensitive ready proposals.
+- Four cases stopped before the planner; the single Gemini-routed case passed, reporting 779 tokens and 9,016 ms of planning latency.
+- Evidence: owner's terminal output, report identifier `gemini-20261230T072010Z`. The raw targeted report is not included here.
+
+This is a targeted regression retest, not a fresh full-suite measurement. The recorded overall live baseline remains 55/60 (91.7%), and the model-routed baseline remains 43/48 (89.6%). The previous provider failure did not recur in this retest, but its original cause is unconfirmed.
+
 ## Reproducing the live evaluation
 
 After starting the project, run:

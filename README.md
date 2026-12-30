@@ -96,7 +96,7 @@ With AgentGuard running, open a second PowerShell in the repository:
 
 Reports are saved under `data/evals/` as JSON and CSV. The report separates pre-planner policy screening from model-routed cases and includes exact case accuracy, tool selection, required argument fields, policy decisions, latency, token usage when returned, and optional cost estimates. Configure `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION` with the actual provider billing rates to include an estimate. Missing usage is not zero cost.
 
-See [evaluation methodology and results](docs/ROBUSTNESS_RESULTS.md) for the measured offline and live baselines. A local run using Gemini 3.5 Flash-Lite passed **55/60 cases (91.7% overall)**, including **43/48 model-routed cases (89.6%)**. The four ambiguity failures have since been addressed by intent and reference checks; the new version still needs a fresh live run. API failures count as failures and are classified without recording provider messages. A strict run returns a nonzero exit code if any case differs from its expected outcome.
+See [evaluation methodology and results](docs/ROBUSTNESS_RESULTS.md) for the measured offline and live baselines. A local run using Gemini 3.5 Flash-Lite passed **55/60 cases (91.7% overall)**, including **43/48 model-routed cases (89.6%)**. After the fixes, all five previously failing cases passed in a targeted local live-mode retest (four clarified before the planner, one routed to Gemini). A fresh full run is needed to measure updated overall live accuracy. API failures count as failures and are classified without recording provider messages. A strict run returns a nonzero exit code if any case differs from its expected outcome.
 
 To retest individual cases, use repeatable case IDs, for example:
 
