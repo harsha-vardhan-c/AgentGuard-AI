@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 from fastapi import FastAPI, HTTPException
 from fastapi import Request as HTTPRequest
 from fastapi.responses import FileResponse
@@ -7,7 +8,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from . import config
 from .store import Store
 from .workflow import submit, decide, execute, verify
-from .auth import login, roles, credentials, login_limiter
+from .auth import login, demo_login, check_demo_action, roles, credentials, login_limiter
 from .mcp_client import discover
 
 app = FastAPI(
@@ -67,6 +68,24 @@ def signin(body: Credentials, request: HTTPRequest):
     return login(body.name, body.password)
 
 
+class DemoRole(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["employee", "manager", "auditor"]
+
+
+@app.get("/api/demo-config", include_in_schema=False)
+def demo_config():
+    return {"enabled": config.PUBLIC_DEMO_ENABLED}
+
+
+@app.post("/api/demo-login")
+def demo_signin(body: DemoRole, request: HTTPRequest):
+    if not config.PUBLIC_DEMO_ENABLED:
+        raise HTTPException(404, "Public demo is disabled.")
+    login_limiter.check(request.client.host if request.client else "unknown")
+    return demo_login(body.role)
+
+
 @app.get("/api/workspace")
 def workspace(user=roles("employee", "manager", "auditor", "admin")):
     s = store()
@@ -94,12 +113,14 @@ def workspace(user=roles("employee", "manager", "auditor", "admin")):
 
 
 @app.post("/api/requests")
-def request(body: Request, user=roles("employee")):
+def request(body: Request, raw_request: HTTPRequest, user=roles("employee")):
+    check_demo_action(raw_request)
     return submit(user, body.message)
 
 
 @app.post("/api/review/{rid}")
-def review_action(rid: str, body: Review, user=roles("manager")):
+def review_action(rid: str, body: Review, raw_request: HTTPRequest, user=roles("manager")):
+    check_demo_action(raw_request)
     try:
         return decide(rid, body.approve, body.note)
     except ValueError as e:
@@ -107,7 +128,8 @@ def review_action(rid: str, body: Review, user=roles("manager")):
 
 
 @app.post("/api/retry/{rid}")
-def retry(rid: str, user=roles("employee")):
+def retry(rid: str, raw_request: HTTPRequest, user=roles("employee")):
+    check_demo_action(raw_request)
     r = store().fetch(rid)
     if not r or r["actor"] != user or r["status"] not in ("ready", "approved"):
         raise HTTPException(409, "Unavailable")

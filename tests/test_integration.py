@@ -36,6 +36,7 @@ class EndToEnd(unittest.TestCase):
             "PASSWORD_admin": "pass",
             "PASSWORD_audit": "pass",
             "MCP_INTERNAL_TOKEN": "test-internal",
+            "PUBLIC_DEMO_ENABLED": "true",
         }
         cls.url = f"http://127.0.0.1:{cls.port}"
         cls.client = httpx.Client(base_url=cls.url, trust_env=False, timeout=15)
@@ -109,6 +110,19 @@ class EndToEnd(unittest.TestCase):
             }
 
         u, m, a, o, b = map(auth, ["E001", "manager", "audit", "admin", "E002"])
+
+        self.assertEqual(c.get("/api/demo-config").json(), {"enabled": True})
+        for role, name in [("employee", "E001"), ("manager", "manager"), ("auditor", "audit")]:
+            response = c.post("/api/demo-login", json={"role": role})
+            self.assertEqual(response.status_code, 200)
+            session = response.json()
+            self.assertEqual((session["role"], session["name"], session["demo"]), (role, name, True))
+            headers = {"Authorization": "Bearer " + session["token"]}
+            self.assertEqual(c.get("/api/workspace", headers=headers).status_code, 200)
+            self.assertEqual(c.post("/api/resolve/nonexistent", headers=headers).status_code, 403)
+            if role != "employee":
+                self.assertEqual(c.post("/api/requests", headers=headers, json={"message": "Show my tickets"}).status_code, 403)
+        self.assertEqual(c.post("/api/demo-login", json={"role": "admin"}).status_code, 422)
 
         def ask(msg, h=u):
             return c.post("/api/requests", headers=h, json={"message": msg}).json()

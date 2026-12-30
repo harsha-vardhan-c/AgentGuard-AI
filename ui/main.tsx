@@ -218,12 +218,19 @@ function RuntimeInfo({ runtime }: { runtime:Runtime|null }) {
 }
 function Login({ busy, error, submit, dark, toggle }: {busy:boolean; error:string; submit:(body:Json)=>void; dark:boolean; toggle:()=>void}) {
   const [showPassword,setShowPassword] = useState(false)
+  const [demoEnabled,setDemoEnabled] = useState(false)
+  useEffect(()=>{let active=true;fetch('/api/demo-config',{cache:'no-store'}).then(res=>res.json()).then(config=>{if(active)setDemoEnabled(config.enabled===true)}).catch(()=>{});return()=>{active=false}},[])
   return <main className="login-page">
     <div className="login-top"><ThemeButton dark={dark} toggle={toggle}/></div>
     <form className="login-card" onSubmit={e=>{e.preventDefault();submit(Object.fromEntries(new FormData(e.currentTarget)))}}>
       <Brand/>
       <h1>Sign in</h1><p className="login-description">An AI service desk with policy checks and human approvals.</p>
       {error && <div className="error-banner" role="alert"><Icon name="alert"/><span>{error}</span></div>}
+      {demoEnabled && <section className="demo-login" aria-label="Try the public demo">
+        <h2>Explore the demo</h2><p>Choose a role. No password required.</p>
+        {([{role:'employee',title:'Employee',description:'Create tickets and request access',icon:'user'}, {role:'manager',title:'Manager',description:'Approve or reject access',icon:'review'}, {role:'auditor',title:'Auditor',description:'Inspect the audit trail',icon:'audit'}] as const).map(choice=><button type="button" className="demo-role secondary-button" key={choice.role} disabled={busy} onClick={()=>submit({demoRole:choice.role})} style={{display:'flex',width:'100%',marginBottom:8,justifyContent:'flex-start',gap:12,textAlign:'left'}}><Icon name={choice.icon}/><span><strong>{choice.title}</strong><small style={{display:'block'}}>{choice.description}</small></span></button>)}
+        <p>Shared fictional sandbox. Do not enter personal data or secrets.</p><hr/>
+      </section>}
       <div className="field"><label htmlFor="account">Demo account</label><select id="account" name="name" disabled={busy}>{Object.entries(accounts).map(([key, account])=><option key={key} value={key}>{key} · {account.label}</option>)}</select></div>
       <div className="field"><label htmlFor="password">Password from your .env file</label><div className="password-field"><input id="password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" required maxLength={512} disabled={busy}/><button className="password-toggle" type="button" onClick={()=>setShowPassword(!showPassword)} aria-label={showPassword?'Hide password':'Show password'}>{showPassword?'Hide':'Show'}</button></div></div>
       <button className="primary-button sign-in" disabled={busy}>{busy?'Signing in…':'Sign in'}<Icon name={busy?'clock':'arrow'} size={18}/></button>
@@ -368,7 +375,7 @@ function App() {
     if(busyRef.current)return
     busyRef.current=true;setBusy('login');setError('')
     try {
-      const session=await api<Session>('login','',body)
+      const session=await api<Session>(body.demoRole ? 'demo-login' : 'login','',body.demoRole ? {role:body.demoRole} : body)
       sessionRef.current=session;setData(null);setRuntime(null);setTools([]);setWorkspaceError('');setTab(roleTabs[session.role][0]);setUser(session)
     } catch(err){setError(errorText(err))}
     finally{busyRef.current=false;setBusy(null)}

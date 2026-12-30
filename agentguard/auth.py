@@ -3,6 +3,7 @@ from collections import deque
 from threading import Lock
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer
+from . import config
 
 credentials = {
     "E001": "employee",
@@ -49,6 +50,10 @@ class LoginLimiter:
 
 
 login_limiter = LoginLimiter()
+# Additional process-local quotas for public-demo write operations.
+demo_action_minute = LoginLimiter(limit=12, window=60)
+demo_action_hour = LoginLimiter(limit=60, window=3600)
+DEMO_ROLE_ACCOUNTS = {"employee": "E001", "manager": "manager", "auditor": "audit"}
 
 
 def login(name, password):
@@ -64,14 +69,55 @@ def login(name, password):
     }
 
 
+def demo_login(role):
+    """Issue a short-lived JWT for a fictional role. Public admin login is excluded."""
+    if not config.PUBLIC_DEMO_ENABLED:
+        raise HTTPException(404, "Public demo is disabled.")
+    user = DEMO_ROLE_ACCOUNTS.get(role)
+    if user is None:
+        raise HTTPException(422, "Unknown demo role.")
+    return {
+        "token": jwt.encode(
+            {"sub": user, "demo": True, "jti": secrets.token_urlsafe(16),
+             "exp": int(time.time()) + 1200}, key, algorithm="HS256"
+        ),
+        "name": user,
+        "role": credentials[user],
+        "demo": True,
+    }
+
+
+def check_demo_action(request):
+    """Process-local rate limits for public demo writes, not a distributed WAF."""
+    authorization = request.headers.get("authorization", "")
+    if not authorization.startswith("Bearer "):
+        return
+    try:
+        claims = jwt.decode(
+            authorization[7:], key, algorithms=["HS256"],
+            options={"require": ["exp", "sub"]}
+        )
+    except jwt.InvalidTokenError:
+        return  # The normal identity dependency rejects invalid tokens.
+    if claims.get("demo") is True:
+        if not config.PUBLIC_DEMO_ENABLED:
+            raise HTTPException(401, "Demo access is disabled.")
+        client = request.client.host if request.client else "unknown"
+        demo_action_minute.check(client)
+        demo_action_hour.check(client)
+
+
 def identity(token=Depends(bearer)):
     try:
-        return jwt.decode(
+        claims = jwt.decode(
             token.credentials,
             key,
             algorithms=["HS256"],
             options={"require": ["exp", "sub"]},
-        )["sub"]
+        )
+        if claims.get("demo") is True and not config.PUBLIC_DEMO_ENABLED:
+            raise HTTPException(401, "Demo access is disabled.")
+        return claims["sub"]
     except jwt.InvalidTokenError:
         raise HTTPException(401, "Sign in again.")
 
