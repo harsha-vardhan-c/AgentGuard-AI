@@ -1,4 +1,6 @@
 import os, secrets, time, jwt
+from collections import deque
+from threading import Lock
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer
 
@@ -13,6 +15,40 @@ credentials = {
 }
 key = secrets.token_urlsafe(48)
 bearer = HTTPBearer()
+
+
+class LoginLimiter:
+    """Bounded per-client attempt window for the single-process demo API."""
+
+    def __init__(self, limit=10, window=60, max_clients=1024):
+        self.limit = limit
+        self.window = window
+        self.max_clients = max_clients
+        self.attempts = {}
+        self.lock = Lock()
+
+    def check(self, client, now=None):
+        now = time.monotonic() if now is None else now
+        with self.lock:
+            for address in list(self.attempts):
+                attempts = self.attempts[address]
+                while attempts and attempts[0] <= now - self.window:
+                    attempts.popleft()
+                if not attempts:
+                    del self.attempts[address]
+            if client not in self.attempts:
+                if len(self.attempts) >= self.max_clients:
+                    raise HTTPException(429, "Too many sign-in attempts. Try again later.",
+                                        headers={"Retry-After": str(self.window)})
+                self.attempts[client] = deque()
+            attempts = self.attempts[client]
+            if len(attempts) >= self.limit:
+                raise HTTPException(429, "Too many sign-in attempts. Try again later.",
+                                    headers={"Retry-After": str(self.window)})
+            attempts.append(now)
+
+
+login_limiter = LoginLimiter()
 
 
 def login(name, password):

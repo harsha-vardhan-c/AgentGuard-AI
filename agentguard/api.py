@@ -1,12 +1,13 @@
 from pathlib import Path
 from fastapi import FastAPI, HTTPException
+from fastapi import Request as HTTPRequest
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 from . import config
 from .store import Store
 from .workflow import submit, decide, execute, verify
-from .auth import login, roles, credentials
+from .auth import login, roles, credentials, login_limiter
 from .mcp_client import discover
 
 app = FastAPI(
@@ -56,12 +57,13 @@ async def health():
 
 
 class Credentials(BaseModel):
-    name: str
-    password: str
+    name: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=512)
 
 
 @app.post("/api/login")
-def signin(body: Credentials):
+def signin(body: Credentials, request: HTTPRequest):
+    login_limiter.check(request.client.host if request.client else "unknown")
     return login(body.name, body.password)
 
 

@@ -175,3 +175,9 @@ class EndToEnd(unittest.TestCase):
             time.sleep(0.2)
         self.assertEqual(review(2, auth("manager")).json()["status"], "executed")
         self.assertEqual(len(view(auth("E001"))["access"]), 2)
+        # The restarted single-process server has seen two valid sign-ins.
+        for _ in range(8):
+            self.assertEqual(c.post("/api/login", json={"name": "E001", "password": "wrong"}).status_code, 401)
+        limited = c.post("/api/login", json={"name": "E001", "password": "pass"})
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.headers["Retry-After"], "60")

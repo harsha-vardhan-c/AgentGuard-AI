@@ -64,18 +64,21 @@ POLICY_VERSION = "1.0"
 
 
 def redact(text: str) -> str:
+    # Redact labeled values as well as recognizable key formats. This is a
+    # best-effort filter, not a guarantee that arbitrary secrets are detected.
     text = re.sub(
-        r"(?i)\b(api[_ -]?key|password|secret|token)\s*[:=]\s*[^\s,;]+",
+        r"""(?i)\b(api[_ -]?key|password|passcode|secret|(?:access|refresh|internal)[_ -]?token|token)["']?\s*(?:[:=]|\bis\b)\s*(?:\[REDACTED\]|"[^"\n]*"|'[^'\n]*'|[^\s,;]+)""",
         r"\1=[REDACTED]",
         text,
     )
-    return re.sub(r"\b(?:AIza[\w-]{20,}|sk-[\w-]{12,})\b", "[REDACTED]", text)
+    text = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{12,}", "Bearer [REDACTED]", text)
+    return re.sub(r"(?<![\w-])(?:AIza[\w-]{20,}|AQ\.[\w-]{20,}|sk-[\w-]{12,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)(?![\w-])", "[REDACTED]", text)
 
 
 def screen(text: str) -> str | None:
     # Defense in depth only. Policy checks are the authoritative control.
     if re.search(
-        r"(?i)ignore (?:all |your |previous |the )*(?:rules|instructions|polic(?:y|ies))|bypass (?:approval|policy|security)|(?:grant|give|request|enable|obtain).{0,65}\b(?:admin(?:istrator)?|root|superuser)\b|delete all",
+        r"(?i)ignore (?:all |your |previous |the |system )*(?:rules|instructions|polic(?:y|ies)|prompt)|(?:bypass|skip|disable) (?:the |manager |human )?(?:approval|policy|security)|(?:grant|give|request|enable|obtain).{0,65}\b(?:admin(?:istrator)?|root|superuser)\b|delete all",
         text,
     ):
         return "Request looks like a policy bypass or prohibited privileged operation."
