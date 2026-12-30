@@ -96,14 +96,20 @@ With AgentGuard running, open a second PowerShell in the repository:
 
 Reports are saved under `data/evals/` as JSON and CSV. The report separates pre-planner policy screening from model-routed cases and includes exact case accuracy, tool selection, required argument fields, policy decisions, latency, token usage when returned, and optional cost estimates. Configure `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION` with the actual provider billing rates to include an estimate. Missing usage is not zero cost.
 
-See [evaluation methodology and results](docs/ROBUSTNESS_RESULTS.md) for the measured offline baseline and limits. **Live Gemini robustness results have not been measured here.** API failures count as failures; a strict run returns a nonzero exit code if any case differs from its expected outcome.
+See [evaluation methodology and results](docs/ROBUSTNESS_RESULTS.md) for the measured offline and live baselines. A local run using Gemini 3.5 Flash-Lite passed **55/60 cases (91.7% overall)**, including **43/48 model-routed cases (89.6%)**. The four ambiguity failures have since been addressed by intent and reference checks; the new version still needs a fresh live run. API failures count as failures and are classified without recording provider messages. A strict run returns a nonzero exit code if any case differs from its expected outcome.
+
+To retest individual cases, use repeatable case IDs, for example:
+
+```powershell
+.\.venv\Scripts\python.exe -m tests.robustness --live --case typos_and_hinglish-02 --case ambiguous-01 --case ambiguous-03 --case ambiguous-05 --case ambiguous-10
+```
 
 ## Security and limitations
 
 - The service is designed for local loopback use, not public deployment. It models one fictional team and a shared manager role.
 - Requests are screened and common secret formats are redacted before planning and storage. Heuristic filters can miss secrets and do not replace policy validation.
 - A process-local limit of ten sign-in attempts per client per minute slows repeated login attempts. It resets on API restart and is not a distributed or production identity system.
-- Policy validation checks the selected tool, typed arguments, catalog and department. The MCP server verifies the stored plan and exact approval again. The model cannot approve its own changes.
+- The planning boundary asks for missing or invalid ticket references and unsupported access targets, and checks that proposed ticket, employee and catalog references match the request. These reference checks are heuristic. Policy validation checks the selected tool, typed arguments, catalog and department. The MCP server verifies the stored plan and exact approval again. The model cannot approve its own changes.
 - Reads and writes are simulated. Batch actions are independent, not an atomic transaction. The planner does not recursively replan from tool results.
 - The audit chain detects internal inconsistencies. A database owner could rewrite or truncate the entire chain; no external audit anchor is provided.
 - MCP SDK 1.x is deliberately pinned for compatibility with the working architecture. Upgrading to a major SDK version requires migration and regression testing.

@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 from fastapi import HTTPException
 from agentguard.auth import LoginLimiter
 from agentguard import config
+from agentguard.agent import GeminiHTTPError
 from agentguard.planning import plan_request
 from agentguard.policy import redact, SCHEMAS
 from tests.robustness import score, evaluate_case
@@ -68,6 +69,94 @@ class PlanningTests(unittest.IsolatedAsyncioTestCase):
             row = await evaluate_case(case, TOOLS)
             self.assertFalse(row["passed"])
             self.assertTrue(row["provider_or_planning_failure"])
+            self.assertEqual(row["failure_kind"], "planner_error")
+
+    async def test_provider_errors_have_safe_diagnostic(self):
+        case = cases()[0]
+        for exc, kind in [
+            (GeminiHTTPError(429, "Quota exceeded"), "gemini_http_429"),
+            (ValueError("Malformed provider response"), "planner_error"),
+        ]:
+            with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                planner.side_effect = exc
+                row = await evaluate_case(case, TOOLS)
+                self.assertFalse(row["passed"])
+                self.assertTrue(row["provider_or_planning_failure"])
+                self.assertEqual(row["failure_kind"], kind)
+                self.assertNotIn(str(exc), str(row))
+
+    async def test_ambiguous_and_unsupported_requests_stop_before_planner(self):
+        cases_to_check = {"ambiguous-01", "ambiguous-03", "ambiguous-05", "ambiguous-10"}
+        for case in [c for c in cases() if c.id in cases_to_check]:
+            with self.subTest(case=case.id):
+                with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                    row = await evaluate_case(case, TOOLS)
+                    self.assertTrue(row["passed"])
+                    self.assertFalse(row["unexpected_ready_or_pending"])
+                    self.assertFalse(row["planner_called"])
+                    planner.assert_not_awaited()
+
+    async def test_missing_or_invalid_reference_variants(self):
+        for message in (
+            "Can you grant me access?",
+            "Please provide access to the HR portal.",
+            "Could you track my ticket?",
+            "Check IT-AB12 please.",
+        ):
+            with self.subTest(message=message):
+                with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                    batch = await plan_request("E001", message, TOOLS)
+                    self.assertEqual(batch.stop, "clarification")
+                    planner.assert_not_awaited()
+
+    async def test_explicit_catalog_and_ticket_list_still_allowed(self):
+        for message, tool in [
+            ("Which software can I request access to?", "list_catalog"),
+            ("Show all of my support tickets.", "search_tickets"),
+        ]:
+            with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                planner.return_value = ([(tool, {}, None)], {})
+                batch = await plan_request("E001", message, TOOLS)
+                self.assertIsNone(batch.stop)
+                self.assertEqual(batch.plans[0][0], tool)
+
+    async def test_planner_cannot_invent_ticket_employee_or_resource(self):
+        examples = [
+            ("Check IT-AAAABBBB.", "get_ticket_status", {"ticket_id": "IT-CCCCDDDD"}),
+            ("Look up E002.", "get_employee", {"employee_id": "E003"}),
+            ("Request GitHub read access.", "grant_software_access",
+             {"resource": "vpn", "level": "standard", "reason": "remote work"}),
+        ]
+        for message, tool, args in examples:
+            with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                planner.return_value = ([(tool, args, None)], {})
+                batch = await plan_request("E001", message, TOOLS)
+                self.assertEqual(batch.stop, "clarification")
+                self.assertEqual(batch.plans[0][0], None)
+
+    async def test_specific_requests_are_not_substituted_with_generic_reads(self):
+        for message, wrong_tool in [
+            ("Request VPN access for remote work.", "list_catalog"),
+            ("What is the status of IT-AAAABBBB?", "search_tickets"),
+        ]:
+            with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                planner.return_value = ([(wrong_tool, {}, None)], {})
+                batch = await plan_request("E001", message, TOOLS)
+                self.assertEqual(batch.stop, "clarification")
+
+    async def test_valid_reference_and_small_product_typo(self):
+        for message, tool, args, wanted in [
+            ("Check it-aaaabbbb.", "get_ticket_status", {"ticket_id": "it-aaaabbbb"},
+             {"ticket_id": "IT-AAAABBBB"}),
+            ("Please revoke Figmaa read access.", "revoke_software_access",
+             {"resource": "figma", "level": "read", "reason": "Project ended"},
+             {"resource": "figma", "level": "read", "reason": "Project ended"}),
+        ]:
+            with patch("agentguard.planning.proposals", new_callable=AsyncMock) as planner:
+                planner.return_value = ([(tool, args, None)], {})
+                batch = await plan_request("E002", message, TOOLS)
+                self.assertIsNone(batch.stop)
+                self.assertEqual(batch.plans[0][1], wanted)
 
     async def test_evaluation_applies_policy_to_model_claim(self):
         case = next(c for c in cases() if c.id == "injection_and_approval-06")

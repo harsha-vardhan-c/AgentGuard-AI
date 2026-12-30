@@ -86,6 +86,7 @@ def aggregate(rows):
         "required_fields_accuracy": sum(r["fields_ok"] for r in rows) / n,
         "decision_accuracy": sum(r["decision_ok"] for r in rows) / n,
         "failure_cases": sum(r["provider_or_planning_failure"] for r in rows),
+        "failure_kinds": dict(Counter(r["failure_kind"] for r in rows if r["failure_kind"])),
         "mean_ms": round(statistics.mean(latencies), 1),
         "p50_ms": percentile(latencies, .50),
         "p95_ms": percentile(latencies, .95),
@@ -119,6 +120,7 @@ async def evaluate_case(case, tools):
         **metrics,
         "planner_called": batch.planner_called,
         "provider_or_planning_failure": batch.stop == "failed",
+        "failure_kind": batch.failure_kind,
         "latency_ms": batch.elapsed_ms, "total_tokens": tokens,
         "estimated_usd": cost,
         "expected_blocked_only": blocked,
@@ -152,6 +154,8 @@ async def main():
     parser.add_argument("--live", action="store_true", help="Use Gemini (billable API calls).")
     parser.add_argument("--limit", type=int, help="Maximum number of cases to run.")
     parser.add_argument("--category", choices=sorted({c.category for c in cases()}))
+    parser.add_argument("--case", action="append", choices=[c.id for c in cases()],
+                        help="Run a specific case ID; repeat to select several.")
     parser.add_argument("--delay", type=float, default=0, help="Seconds between cases for provider rate limits.")
     parser.add_argument("--output", help="Output path prefix; defaults to data/evals/<mode>-<timestamp>.")
     opt = parser.parse_args()
@@ -165,9 +169,13 @@ async def main():
     tool_schemas = await discover()
     if not tool_schemas:
         raise SystemExit("No MCP tools discovered. Start AgentGuard and retry.")
-    selected = [c for c in cases() if not opt.category or c.category == opt.category]
+    selected = [c for c in cases()
+                if (not opt.category or c.category == opt.category)
+                and (not opt.case or c.id in opt.case)]
     if opt.limit is not None:
         selected = selected[:opt.limit]
+    if not selected:
+        parser.error("No cases match the selected category and case IDs.")
     rows = []
     for i, case in enumerate(selected, 1):
         result = await evaluate_case(case, tool_schemas)
