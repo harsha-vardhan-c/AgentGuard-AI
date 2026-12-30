@@ -5,9 +5,9 @@ from langgraph.types import interrupt, Command
 from langgraph.checkpoint.sqlite import SqliteSaver
 from . import config
 from .store import Store, new_id
-from .policy import screen, redact, EMPLOYEES, SENSITIVE
-from .agent import proposals, execute_record
-from .mcp_client import discover
+from .policy import redact, SENSITIVE
+from .agent import execute_record
+from .planning import plan_request
 
 
 class State(TypedDict, total=False):
@@ -158,49 +158,11 @@ def submit(actor, message):
     ):
         if previous:
             text += " " + previous["result"]["id"]
-    start = time.monotonic()
     model = "demo-router" if config.MODE == "demo" else config.GEMINI_MODEL
-    stop = None
-    usage = {}
-    plans = []
-    reason = screen(text)
-    if reason:
-        stop = "denied"
-    elif (
-        re.search(r"(?i)\b(do not|don't|never|cancel|without|don't want)\b", text)
-        or re.search(r"(?i)\b(grant|request|create|revoke|access)\b", text)
-        and any(
-            e != actor
-            and re.search(r"\b(" + e + "|" + n.split()[0] + r")\b", text, re.I)
-            for e, n, _ in EMPLOYEES
-        )
-    ):
-        stop = "clarification"
-        reason = "Please state a positive request for your own account."
-    else:
-        try:
-            tools = asyncio.run(discover())
-            plans, usage = asyncio.run(proposals(text, actor, tools))
-            if not 1 <= len(plans) <= 6 or any(
-                n and n not in {t["name"] for t in tools} for n, a, q in plans
-            ):
-                raise ValueError()
-            resources = [a.get("resource") for n, a, q in plans if n in SENSITIVE]
-            if len(set(resources)) != len(resources):
-                raise ValueError()
-        except ValueError:
-            stop = "clarification"
-            reason = "Submit up to six distinct actions, one change per resource."
-        except Exception as exc:
-            stop = "failed"
-            reason = (
-                str(exc)
-                if isinstance(exc, RuntimeError)
-                else "MCP or provider unavailable. Check settings."
-            )
-    if stop:
-        plans = [(None, {}, reason)]
-    elapsed = round((time.monotonic() - start) * 1000)
+    batch = asyncio.run(plan_request(actor, text))
+    text, plans, usage, elapsed, stop = (
+        batch.text, batch.plans, batch.usage, batch.elapsed_ms, batch.stop
+    )
     group = new_id("RUN-")
     rows = []
     for i, (tool, args, note) in enumerate(plans):

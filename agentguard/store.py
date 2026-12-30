@@ -124,7 +124,7 @@ class Store:
             if not r or r["status"] != "planning":
                 raise ValueError("Request is not planning.")
             if stop:
-                status, normalized, reason = stop, {}, note or "Stopped."
+                status, normalized, reason = stop, {}, redact(note or "Stopped.")
             else:
                 status, normalized, reason = assess(
                     tool, args, self.employee(c, r["actor"])["department"]

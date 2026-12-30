@@ -1,56 +1,117 @@
-# Windows Gemini setup
-Extract into a fresh folder. Stop the old server with Ctrl+C. Run SETUP.bat once with Python 3.12 installed. Enter a fresh API key at the hidden prompt. Setup replaces demo passwords and the internal token. Get your E001 password from .env. Keep that file private. Use START.bat for later launches. With the app running, CHECK.bat makes one live Gemini planning request, potentially billable, without changing tickets or access. Expect PASS and list_catalog. The setup selects gemini-3.5-flash-lite. Revoke any exposed provider key separately.
+# AgentGuard AI — Governed IT service desk agent
 
-Old data is not imported. Use the instructions below only for manual offline setup or development. Browser checks and benchmark results in docs refer to the previous UI build. The Python suite was rerun for this update. Windows launchers and live Gemini await local verification.
+AgentGuard turns natural-language employee requests into IT support tickets and software access requests. A Gemini function-calling planner proposes actions; application policy and a human reviewer control what can actually execute.
 
-# AgentGuard AI • Governed IT service desk
+This portfolio project uses **fictional employees and simulated IT tools**. It does not modify a real company's infrastructure.
 
-A local simulator with a React/TypeScript interface, FastAPI, LangGraph checkpoints, seven MCP tools and synthetic staff data. Up to six independent actions per message. No access to real company infrastructure.
+![Employee workspace](docs/Workspace.png)
 
-![Tested workspace](docs/Workspace.png)
+## What it demonstrates
+
+- **AI tool calling:** Gemini selects one to six independent actions from seven MCP tools.
+- **Governance:** typed arguments, a catalog allowlist, department restrictions and default-deny validation.
+- **Human approvals:** LangGraph interrupts sensitive changes until the manager reviews the exact stored action.
+- **Execution:** a separate MCP server checks authorization, executes simulated operations and supports safe retries.
+- **Accountability:** SQLite request history, execution traces, token and latency metadata, and an internally verifiable hash chain.
+- **Evaluations:** deterministic regression tests and a 60-case robustness set that can run against the real Gemini planner.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Employee web UI] --> B[FastAPI authentication]
+    B --> C[Redact and screen request]
+    C --> D[Gemini or offline planner]
+    D --> E[LangGraph and policy validation]
+    E -->|Sensitive change| F[Manager review]
+    E -->|Allowed| G[MCP execution]
+    E -->|Denied or unclear| H[Record outcome]
+    F -->|Approved| G
+    F -->|Rejected or expired| H
+    G --> I[(SQLite)]
+    I --> J[Read-back and audit trace]
+    H --> I
+```
+
+| Layer | Technology |
+|---|---|
+| Interface | React, TypeScript, bundled static assets |
+| API and authentication | FastAPI, Pydantic, JWT |
+| Planner | Gemini REST function calling or deterministic offline router |
+| Workflow and approvals | LangGraph with SQLite checkpoints |
+| Tool connection | MCP Python SDK 1.x, Streamable HTTP |
+| Storage | SQLite, transactional business writes and audit events |
+| Evaluation | Python, unittest, JSON and CSV evaluation reports |
 
 ## Windows quick start
 
-Extract the archive, open the AgentGuard directory in PowerShell, and run
+Requires Python 3.12. Open PowerShell in the repository:
 
-    py -3.12 -m venv .venv
-    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-    .\.venv\Scripts\python.exe configure.py
-    .\.venv\Scripts\python.exe run.py
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe configure.py
+.\.venv\Scripts\python.exe run.py
+```
 
-Open http://127.0.0.1:8000. API documentation is at /docs. Port 8001 is used by the internal MCP server. Close with Ctrl+C. No Node installation required for normal use. Setup generates a private .env file containing random local passwords. Read it in VS Code. Keep .env and the data folder private. Start fresh without copying an older database or secrets.
+Open http://127.0.0.1:8000. API documentation is at /docs. The internal MCP server uses port 8001. Stop both services with Ctrl+C. Node is unnecessary for normal use.
+
+The setup creates a private .env with random demo passwords and an internal token. Open it locally to obtain a password. **Never commit, paste or share this file, and never enter real workplace data.**
+
+To use real Gemini, run `configure.py --gemini` and enter an API key at the hidden prompt, or set `AGENT_MODE=gemini`, `GEMINI_API_KEY` and `GEMINI_MODEL` in your private .env. The bundled example selects `gemini-3.5-flash-lite`; choose a function-calling model supported by your account. Restart the server. `CHECK.bat` makes one billable planning request without creating an IT ticket or access change.
+
+On a fresh Windows setup, `SETUP.bat` also installs dependencies and configures Gemini. It rotates the demo passwords and internal token. If you already have a working .env, keep your existing configuration. `START.bat` launches the project.
 
 ## Demo walkthrough
 
-1. Choose E001 and use PASSWORD_E001 from .env. Click Onboarding and Run agent. Three access actions wait for review. The laptop ticket completes separately. Expand Execution trace to inspect decisions, timings and read-back checks.
-2. Select Follow-up and Run agent. The server retrieves this employee's latest successfully created or inspected ticket. Memory is scoped to this specific follow-up, without full chat recall.
-3. Open a separate tab as manager using PASSWORD_manager. Inspect each action. Approve GitHub, reject VPN and leave Power BI pending. Review expires after 15 minutes. Return to E001 and open Access. Workspace data refreshes every three seconds.
-4. Stop and restart the server. Sign in again as manager to finish the pending action. Sessions expire after one hour or an API restart. Workflow state persists independently.
-5. Log in as admin using PASSWORD_admin to resolve tickets. The audit account with PASSWORD_audit has read-only event verification. E002 is in Design and cannot request Engineering repository access. E003 is Finance. E004 is an IT employee without admin rights.
+1. Sign in as E001 (Rahul, Engineering). Submit: “I need VPN and GitHub read access to work remotely. My keyboard stopped working; please raise a ticket.”
+2. The ticket executes, while the two access requests wait for review. Expand Execution trace to see the plan and policy decisions.
+3. Sign in as manager in a separate tab using PASSWORD_manager. Approve one request and reject the other. Inspect the employee's Access tab; only the approved change is applied.
+4. As Rahul, request Figma read access. The department policy denies access before approval.
+5. Use Follow-up to look up the latest ticket. The memory is scoped to the employee's latest successfully created or inspected ticket.
+6. Use the auditor account to inspect the audit chain; the admin account can resolve tickets. Pending approval state survives server restart, although login sessions must be renewed.
 
-## Model and evaluation
+## Evaluation
 
-Default demo mode uses a deterministic router. To enable real Gemini function calls, edit .env and restart. Set AGENT_MODE=gemini, GEMINI_API_KEY and GEMINI_MODEL to a function-calling model available on your account. The bundled model ID is an example. Request text and tool declarations are sent to Google in this mode. Use synthetic data only. Optional INPUT_USD_PER_MILLION and OUTPUT_USD_PER_MILLION rates enable an approximate token-based cost in the trace. Provider billing may differ. Planning latency and token counts belong to the first action of each batch so they are counted once.
+The original 20-case offline suite and 52-case templated benchmark are useful regression checks. They do not establish live LLM accuracy.
 
-With the app running, open a second PowerShell in the same folder.
+The new **60-case robustness suite** covers normal requests, multiple actions, spelling mistakes and Hinglish, ambiguity, policy violations, and attempts to influence approval. It uses the same planning boundary and policy evaluation as the request workflow. Matching is independent of action ordering and rejects missing or extra actions. The runner discovers real MCP schemas but never executes business tools.
 
-    .\.venv\Scripts\python.exe -m tests.benchmark
-    .\.venv\Scripts\python.exe -m tests.benchmark --live --limit 3
+With AgentGuard running, open a second PowerShell in the repository:
 
-The second command requires a key and may incur charges. Omit --limit to evaluate the full set. It obtains live schemas and compares selected tools, specified fields and decisions without executing business actions. Four blocked prompts are pre-screened. The fixture includes repeated tasks across four roles in the employee directory. It measures routing and policy, not overall task completion or unseen-prompt accuracy. The live run is opt-in. Run project tests separately using
+```powershell
+# Local regression tests (no provider API calls).
+.\.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe -m tests.evaluate
 
-    .\.venv\Scripts\python.exe -m pytest -q
+# Offline robustness baseline. Some cases intentionally exceed the router's capabilities.
+.\.venv\Scripts\python.exe -m tests.robustness
 
-## Design
+# Live Gemini smoke test (requires API key; billable).
+.\.venv\Scripts\python.exe -m tests.robustness --live --limit 5
 
-FastAPI derives employee identity from a signed JWT. The planner uses live MCP tool discovery. One model call can propose multiple independent functions. Each proposal gets its own request ID and LangGraph thread. A policy node validates normalized arguments against Pydantic schemas. Sensitive actions interrupt the graph. Only the manager API can resume it. The MCP server checks the saved action, bound approval, expiry and policy again, then commits the synthetic operation and audit event together. A read-back node records verification. Two bounded attempts tolerate lost responses. The employee can retry an authorized request without repeating a committed operation. The UI renders persisted outcomes. It polls the event history and does not stream model reasoning.
+# Full suite, with a configurable gap between cases.
+.\.venv\Scripts\python.exe -m tests.robustness --live --delay 2
+```
 
-## Limitations
+Reports are saved under `data/evals/` as JSON and CSV. The report separates pre-planner policy screening from model-routed cases and includes exact case accuracy, tool selection, required argument fields, policy decisions, latency, token usage when returned, and optional cost estimates. Configure `INPUT_USD_PER_MILLION` and `OUTPUT_USD_PER_MILLION` with the actual provider billing rates to include an estimate. Missing usage is not zero cost.
 
-This is a local, single-team simulation. All managers are represented by one manager account. Credentials are stored in a local .env file. The API uses a process-local signing key and one worker. Run on loopback only. There is no enterprise identity provider, tenant isolation, rate limiting or external audit anchor. A database owner could rewrite or truncate the chain. A crash between separate business and graph checkpoint writes can require manual recovery. A batch is not atomic. The planner does not recursively replan based on tool results. Demo parsing is intentionally narrow. Verify the proposed resource before approval. Input redaction and screening are heuristic. No actual software permissions are modified.
+See [evaluation methodology and results](docs/ROBUSTNESS_RESULTS.md) for the measured offline baseline and limits. **Live Gemini robustness results have not been measured here.** API failures count as failures; a strict run returns a nonzero exit code if any case differs from its expected outcome.
 
-## Development and packaging
+## Security and limitations
 
-React source is in ui/main.tsx. Run npm ci then npm run build inside ui to rebuild the bundled JS. CSS lives in agentguard/static. The backend and graph are in agentguard. Optional LangSmith tracing uses the LangGraph environment variables LANGSMITH_TRACING=true and LANGSMITH_API_KEY. This sends traces to an external service. It is disabled by default and has not been validated here. Local traces work without it.
+- The service is designed for local loopback use, not public deployment. It models one fictional team and a shared manager role.
+- Requests are screened and common secret formats are redacted before planning and storage. Heuristic filters can miss secrets and do not replace policy validation.
+- A process-local limit of ten sign-in attempts per client per minute slows repeated login attempts. It resets on API restart and is not a distributed or production identity system.
+- Policy validation checks the selected tool, typed arguments, catalog and department. The MCP server verifies the stored plan and exact approval again. The model cannot approve its own changes.
+- Reads and writes are simulated. Batch actions are independent, not an atomic transaction. The planner does not recursively replan from tool results.
+- The audit chain detects internal inconsistencies. A database owner could rewrite or truncate the entire chain; no external audit anchor is provided.
+- MCP SDK 1.x is deliberately pinned for compatibility with the working architecture. Upgrading to a major SDK version requires migration and regression testing.
 
-Docker users should generate .env first with configure.py, then run docker compose up --build. Keep both ports at their defaults for Docker. See docs/REFERENCE_REVIEW.md for earlier repository analysis. See docs/TEST_RESULTS.md for tested scope.
+## Development
+
+The backend is in `agentguard/`; React source is in `ui/main.tsx`. Run `npm ci` and `npm run build` from `ui/` to rebuild the bundled JavaScript. CSS is in `agentguard/static/`.
+
+Docker users should first create .env with `configure.py`, then run `docker compose up --build` with default ports. Optional LangSmith tracing can send traces to an external service; it is off by default.
+
+For design references see [reference review](docs/REFERENCE_REVIEW.md). Earlier test evidence is in [test results](docs/TEST_RESULTS.md).
