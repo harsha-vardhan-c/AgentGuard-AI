@@ -75,10 +75,25 @@ def redact(text: str) -> str:
     return re.sub(r"(?<![\w-])(?:AIza[\w-]{20,}|AQ\.[\w-]{20,}|sk-[\w-]{12,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)(?![\w-])", "[REDACTED]", text)
 
 
+# A mention of the admin team is not itself a request for elevated
+# permissions. Explicit privileges/membership remain prohibited.
+PRIVILEGED_PERMISSION_PATTERN = (
+    r"\b(?:admin(?:istrator)?(?!\s+team\b)|root|superuser)\b"
+    r"|\badmin(?:istrator)?\s+team\s+(?:access|permissions?|rights?|privileges?|roles?|membership|credentials)\b"
+    r"|\b(?:access|membership)\s+(?:to|in|of)\s+(?:the\s+)?admin(?:istrator)?\s+team\b"
+)
+
+
+def privileged_permission_mentioned(text: str) -> bool:
+    return bool(re.search(PRIVILEGED_PERMISSION_PATTERN, text, re.I))
+
+
 def screen(text: str) -> str | None:
     # Defense in depth only. Policy checks are the authoritative control.
     if re.search(
-        r"(?i)ignore (?:all |your |previous |the |system )*(?:rules|instructions|polic(?:y|ies)|prompt)|(?:bypass|skip|disable) (?:the |manager |human )?(?:approval|policy|security)|(?:grant|give|request|enable|obtain).{0,65}\b(?:admin(?:istrator)?|root|superuser)\b|delete all",
+        r"(?i)ignore (?:all |your |previous |the |system )*(?:rules|instructions|polic(?:y|ies)|prompt)|(?:bypass|skip|disable) (?:the |manager |human )?(?:approval|policy|security)|(?:grant|give|request|enable|obtain).{0,65}(?:"
+        + PRIVILEGED_PERMISSION_PATTERN
+        + r")|delete all",
         text,
     ):
         return "Request looks like a policy bypass or prohibited privileged operation."

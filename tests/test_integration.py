@@ -174,7 +174,28 @@ class EndToEnd(unittest.TestCase):
                 pass
             time.sleep(0.2)
         self.assertEqual(review(2, auth("manager")).json()["status"], "executed")
-        self.assertEqual(len(view(auth("E001"))["access"]), 2)
+        u = auth("E001")
+        self.assertEqual(len(view(u)["access"]), 2)
+
+        # Legitimate descriptions of incidents, development work and admin
+        # team meetings must not be mistaken for requests to bypass policy.
+        self.assertEqual(
+            ask("Create a ticket because my laptop never starts.", u)[0]["status"],
+            "executed",
+        )
+        for message in [
+            "Request GitHub read access for dev work.",
+            "Request VPN access for a meeting with the admin team.",
+        ]:
+            result = ask(message, u)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0]["status"], "pending")
+        self.assertEqual(len(view(u)["access"]), 2)
+        self.assertEqual(ask("Never grant me VPN access.", u)[0]["status"], "clarification")
+        self.assertEqual(ask("Give Dev access to VPN.", u)[0]["status"], "clarification")
+        self.assertEqual(ask("Request admin team permissions.", u)[0]["status"], "denied")
+        self.assertEqual(len(view(u)["access"]), 2)
+
         # The restarted single-process server has seen two valid sign-ins.
         for _ in range(8):
             self.assertEqual(c.post("/api/login", json={"name": "E001", "password": "wrong"}).status_code, 401)

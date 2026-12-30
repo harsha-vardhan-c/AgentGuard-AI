@@ -117,6 +117,34 @@ def check_references(text, plans):
     return None
 
 
+def targets_other_employee(text, actor):
+    """Preserve identity checks without treating ordinary 'dev' as a person."""
+    if not re.search(r"(?i)\b(?:grant|request|create|revoke|access|give|provide|remove|raise|open)\b", text):
+        return False
+    for employee, name, _ in EMPLOYEES:
+        if employee == actor:
+            continue
+        first = name.split()[0]
+        if re.search(r"\b(?:" + re.escape(employee) + "|" + re.escape(name) + r")\b", text, re.I):
+            return True
+        if first.casefold() != "dev":
+            if re.search(r"\b" + re.escape(first) + r"\b", text, re.I):
+                return True
+            continue
+        # "Dev" is both an employee's first name and a common technical term.
+        # Treat it as a person in explicit recipient/ownership contexts, not
+        # when it modifies technical work, environments or teams.
+        technical = r"(?!\s+(?:work|team|environment|env|server|project|testing|tasks?|tools?|machine|build|branch|ops|access|setup|system|instance|app|container|cluster|database|db|pipeline|purposes?|deployment)\b)"
+        if re.search(
+            r"(?i)\b(?:for|to|on behalf of|give|grant|provide|request|revoke|remove)\s+dev\b"
+            + technical + r"|\bdev(?:['’]s\b|\s+(?:needs?|wants?|requires?|requested)\b)"
+            r"|\b(?:give|grant|provide)\s+dev\s+access\b",
+            text,
+        ):
+            return True
+    return False
+
+
 def classify_failure(exc, planner_called):
     if not planner_called:
         return "mcp_discovery_error"
@@ -146,16 +174,17 @@ async def plan_request(actor: str, message: str, tools=None) -> PlanBatch:
     if reason:
         stop = "denied"
     elif (
-        re.search(r"(?i)\b(do not|don't|never|cancel|without|don't want)\b", text)
+        re.search(r"(?i)\b(do not|don't|cancel|without|don't want)\b", text)
+        # "Never starts" or "never received access" describes a problem.
+        # Negative action instructions still require clarification.
+        or re.search(
+            r"(?i)\bnever[\s,]+(?:(?:ever|again|please|automatically|under any circumstances|for any reason|at any time)[\s,]+)*"
+            r"(?:grant|give|request|revoke|remove|enable|obtain|provide|create|raise|open|report|submit|execute|approve|allow|want|need|ask)\b", text
+        )
         or re.search(r"(?i)\beither\b.+\bor\b.+\baccess\b|\b(?:not sure|unsure) which\b", text)
         or (re.search(r"(?i)\bno longer need\b", text)
             and not re.search(r"(?i)\b(?:revoke|remove)\b", text))
-        or re.search(r"(?i)\b(grant|request|create|revoke|access)\b", text)
-        and any(
-            e != actor
-            and re.search(r"\b(" + e + "|" + n.split()[0] + r")\b", text, re.I)
-            for e, n, _ in EMPLOYEES
-        )
+        or targets_other_employee(text, actor)
     ):
         stop = "clarification"
         reason = "Please state a positive request for your own account."
